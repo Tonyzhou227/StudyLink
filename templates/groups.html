@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Groups - StudyLink{% endblock %}
+{% block content %}
+<div class="headline"><div><span class="pill">Step 2 of 3</span><h1>Study groups</h1></div></div>
+
+<section class="card">
+  <h3>Recommended for you <span class="count">{{ recommendations|length }}</span></h3>
+  {% if recommendations %}
+    <div class="cards">
+      {% for item in recommendations %}
+        <article class="group-card">
+          <div class="group-top"><h4>{{ item.group['title'] }}</h4><span class="tag">{{ item.members }}/{{ item.group['capacity'] }}</span></div>
+          <p class="muted">{{ item.group['course'] }} · {{ item.group['term'] }} · {{ item.group['goal'] }}</p>
+          <ul class="reasons">{% for reason in item['reasons'] %}<li>{{ reason }}</li>{% endfor %}</ul>
+          <div class="group-foot"><span>Organizer: {{ item.organizer }}</span><a class="btn primary small" href="{{ url_for('join_group', group_id=item.group['id']) }}">Join group</a></div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="muted">No matches right now. Try saving your preferences again, or create your own group below.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h3>My groups <span class="count">{{ mine|length }}</span></h3>
+  {% if mine %}
+    <div class="list">
+      {% for item in mine %}
+        <div class="list-row">
+          <div><b>{{ item.group['title'] }}</b><small>{{ item.group['course'] }} · {{ item.group['term'] }} · {{ item.role }}</small></div>
+          <div class="row-actions">
+            <span class="tag">{{ item.members }}/{{ item.group['capacity'] }}</span>
+            <a class="btn ghost small" href="{{ url_for('new_session', group_id=item.group['id']) }}">Propose session</a>
+            <a class="btn danger small" href="{{ url_for('leave_group', group_id=item.group['id']) }}">Leave</a>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}<p class="muted">You have not joined any group yet.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h3>Create a group</h3>
+  <form method="post" class="form-card plain">
+    <label>Group title<input name="title" required placeholder="e.g. MIS2001 exam prep" /></label>
+    <div class="grid2">
+      <label>Course<input name="course" required placeholder="MIS2001" /></label>
+      <label>Term<input name="term" required placeholder="Fall 2026" /></label>
+    </div>
+    <div class="grid3">
+      <label>Goal<select name="goal">{% for o in ['Concept review','Problem practice','Exam preparation','Project work'] %}<option>{{ o }}</option>{% endfor %}</select></label>
+      <label>Language<select name="language">{% for o in ['English','Chinese','Any'] %}<option>{{ o }}</option>{% endfor %}</select></label>
+      <label>Mode<select name="meeting_mode">{% for o in ['On campus','Online','Any'] %}<option>{{ o }}</option>{% endfor %}</select></label>
+    </div>
+    <label>Capacity (3–5 including you)<select name="capacity">{% for n in [3,4,5] %}<option value="{{ n }}" {% if n == 4 %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+    <fieldset class="slots"><legend>Shared hours</legend><div class="slot-grid">
+      {% for slot in slots %}<label class="slot"><input type="checkbox" name="availability" value="{{ slot }}" /> <span>{{ slot }}</span></label>{% endfor %}
+    </div></fieldset>
+    <button class="btn primary" type="submit">Create group</button>
+  </form>
+</section>
+{% endblock %}

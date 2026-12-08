@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Preferences - StudyLink{% endblock %}
+{% block content %}
+<div class="headline"><div><span class="pill">Step 1 of 3</span><h1>Your study preferences</h1></div></div>
+<form class="card form-card" method="post">
+  <div class="grid2">
+    <label>Course<input name="course" required value="{{ pref['course'] if pref else '' }}" placeholder="e.g. MIS2001" /></label>
+    <label>Term<input name="term" required value="{{ pref['term'] if pref else '' }}" placeholder="e.g. Fall 2026" /></label>
+  </div>
+  <div class="grid2">
+    <label>Study goal
+      <select name="goal" required>
+        {% for option in ['Concept review','Problem practice','Exam preparation','Project work'] %}
+          <option value="{{ option }}" {% if pref and pref['goal'] == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Language
+      <select name="language" required>
+        {% for option in ['English','Chinese','Any'] %}
+          <option value="{{ option }}" {% if pref and pref['language'] == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+  <div class="grid2">
+    <label>Meeting mode
+      <select name="meeting_mode" required>
+        {% for option in ['On campus','Online','Any'] %}
+          <option value="{{ option }}" {% if pref and pref['meeting_mode'] == option %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+  <fieldset class="slots">
+    <legend>Free hours (pick at least one 60-minute window)</legend>
+    <div class="slot-grid">
+      {% set chosen = pref['availability'].split(',') if pref else [] %}
+      {% for slot in slots %}
+        <label class="slot"><input type="checkbox" name="availability" value="{{ slot }}" {% if slot in chosen %}checked{% endif %} /> <span>{{ slot }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <button class="btn primary wide" type="submit">Save preferences</button>
+</form>
+{% endblock %}

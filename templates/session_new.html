@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Propose a session - StudyLink{% endblock %}
+{% block content %}
+<div class="headline"><div><span class="pill">Step 3 of 3</span><h1>Propose a study session</h1><p class="muted">For <b>{{ group['title'] }}</b> · members confirm before it becomes a confirmed session.</p></div></div>
+<form class="card form-card" method="post">
+  <label>Shared time
+    <select name="time_slot" required>
+      {% for slot in slots %}<option value="{{ slot }}">{{ slot }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Meeting location or link<input name="location" required placeholder="e.g. Library 3F, Room 302" /></label>
+  <button class="btn primary wide" type="submit">Propose session</button>
+</form>
+{% endblock %}

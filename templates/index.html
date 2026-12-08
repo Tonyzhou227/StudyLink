@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}StudyLink - Find your study group{% endblock %}
+{% block content %}
+<section class="hero">
+  <span class="pill">CUHK-Shenzhen · study group matching</span>
+  <h1>Find people who study<br /><em>the same things, at the same time.</em></h1>
+  <p class="lede">StudyLink matches students by course, goal, language, meeting mode and shared free time — then helps the group confirm a real study session.</p>
+  <div class="hero-actions">
+    {% if current_user %}
+      <a class="btn primary" href="{{ url_for('dashboard') }}">Go to dashboard</a>
+      <a class="btn ghost" href="{{ url_for('groups') }}">Browse groups</a>
+    {% else %}
+      <a class="btn primary" href="{{ url_for('signup') }}">Create your profile</a>
+      <a class="btn ghost" href="{{ url_for('login') }}">I already have an account</a>
+    {% endif %}
+  </div>
+</section>
+
+<section class="features">
+  <article class="feature"><div class="icon">01</div><h3>Save your preferences</h3><p>Course, term, study goal, language, meeting mode and your free hours for the next seven days.</p></article>
+  <article class="feature"><div class="icon">02</div><h3>Get explained matches</h3><p>Every recommendation tells you why it fits — and groups without a shared hour never appear.</p></article>
+  <article class="feature"><div class="icon">03</div><h3>Confirm a session</h3><p>Once three members agree on a time, the session is confirmed and attendance can be recorded.</p></article>
+</section>
+{% endblock %}

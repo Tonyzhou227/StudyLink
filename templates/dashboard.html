@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - StudyLink{% endblock %}
+{% block content %}
+<div class="headline"><div><span class="pill">Dashboard</span><h1>Hello, {{ current_user['name'] }}</h1></div><a class="btn primary" href="{{ url_for('groups') }}">Find a group</a></div>
+
+{% if not pref %}
+  <section class="card notice"><h3>Complete your profile first</h3><p>Your course, goal and free hours are needed before we can recommend groups.</p><a class="btn primary" href="{{ url_for('preferences') }}">Set preferences</a></section>
+{% else %}
+  <section class="card">
+    <h3>Your study preferences</h3>
+    <div class="kv">
+      <span>Course</span><b>{{ pref['course'] }}</b><span>Term</span><b>{{ pref['term'] }}</b>
+      <span>Goal</span><b>{{ pref['goal'] }}</b><span>Language</span><b>{{ pref['language'] }}</b>
+      <span>Meeting mode</span><b>{{ pref['meeting_mode'] }}</b>
+      <span>Free hours</span><b>{{ pref['availability'].replace(',', ', ') }}</b>
+    </div>
+    <a class="btn ghost small" href="{{ url_for('preferences') }}">Edit preferences</a>
+  </section>
+{% endif %}
+
+<section class="card">
+  <h3>My groups <span class="count">{{ mine|length }}</span></h3>
+  {% if mine %}
+    <div class="list">
+      {% for item in mine %}
+        <div class="list-row"><div><b>{{ item.group['title'] }}</b><small>{{ item.group['course'] }} · {{ item.group['term'] }} · {{ item.role }}</small></div><span class="tag">{{ item.members }}/{{ item.group['capacity'] }} members</span></div>
+      {% endfor %}
+    </div>
+  {% else %}<p class="muted">You have not joined a group yet.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h3>Recent sessions <span class="count">{{ sessions|length }}</span></h3>
+  {% if sessions %}
+    <div class="list">
+      {% for item in sessions %}
+        <div class="list-row"><div><b>{{ item.session['group_title'] }}</b><small>{{ item.session['time_slot'] }} · {{ item.session['location'] }}</small></div><span class="tag {{ 'ok' if item.session['status'] == 'confirmed' else '' }}">{{ item.session['status'] }}</span></div>
+      {% endfor %}
+    </div>
+  {% else %}<p class="muted">No sessions yet. Propose one from one of your groups.</p>{% endif %}
+</section>
+{% endblock %}

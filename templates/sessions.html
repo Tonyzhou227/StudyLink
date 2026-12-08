@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Sessions - StudyLink{% endblock %}
+{% block content %}
+<div class="headline"><div><span class="pill">Attendance</span><h1>Study sessions</h1></div></div>
+{% if items %}
+  <section class="cards">
+    {% for item in items %}
+      <article class="card session-card">
+        <div class="group-top"><h4>{{ item.session['group_title'] }}</h4><span class="tag {{ 'ok' if item.session['status'] == 'confirmed' else '' }}">{{ item.session['status'] }}</span></div>
+        <p class="muted">{{ item.session['time_slot'] }} · {{ item.session['location'] }} · proposed by {{ item.session['proposer'] }}</p>
+        <p class="confirm-line"><b>{{ item.yes }}/{{ item.total }}</b> members confirmed {% if item.yes < 3 %}(3 needed){% endif %}</p>
+        {% if item.mine %}
+          <p class="muted">Your response: <b>{{ item.mine['status'] }}</b>{% if item.mine['attended'] %} · attendance recorded{% endif %}</p>
+          <div class="row-actions">
+            <a class="btn primary small" href="{{ url_for('respond', session_id=item.session['id'], answer='yes') }}">Confirm</a>
+            <a class="btn ghost small" href="{{ url_for('respond', session_id=item.session['id'], answer='no') }}">Decline</a>
+            {% if item.session['status'] == 'confirmed' and not item.mine['attended'] %}
+              <a class="btn success small" href="{{ url_for('attend', session_id=item.session['id']) }}">I attended</a>
+            {% endif %}
+          </div>
+        {% endif %}
+      </article>
+    {% endfor %}
+  </section>
+{% else %}
+  <section class="card notice"><h3>No sessions yet</h3><p>Open one of your groups and choose <b>Propose session</b> to get started.</p><a class="btn primary" href="{{ url_for('groups') }}">Go to groups</a></section>
+{% endif %}
+{% endblock %}
