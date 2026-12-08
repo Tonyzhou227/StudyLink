@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.db
+.git/
+.gitignore
+.env
+.venv/
+venv/
