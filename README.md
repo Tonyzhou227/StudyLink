@@ -1,53 +1,52 @@
-# StudyLink — Study Group Matching App
+# StudyLink — containerized study group matching app
 
-MIS2001 Individual Assignment 3 — **Step 1: an application with frontend, backend and a database, deployable locally, committed and pushed to GitHub.**
+MIS2001 Individual Assignment 3 — **Step 3: the application is separated into multiple components and each component is containerized with Docker.**
 
 Student: Xu Zhou (125020426)
 
-## What it does
+## Components
 
-StudyLink helps CUHK(SZ) undergraduates form study groups of 3–5 students. Students register, save their course / term / goal / language / meeting mode / free hours, receive explained group recommendations, join or create groups, propose a study session and record attendance.
+| Component | Container | Image / Build | Responsibility |
+|---|---|---|---|
+| Frontend + Backend | `web` | built from `Dockerfile` (`python:3.12-slim`) | Flask routes, Jinja templates, responsive CSS |
+| Database | `db` | `postgres:16-alpine` | PostgreSQL 16, persistent data volume |
 
-This is a faithful but compact implementation of the MVP from the StudyLink PRD, built as three logical layers:
+The two containers communicate over the private Docker Compose network. `web` waits for the `db` healthcheck (`pg_isready`) before starting. Tables are created automatically by `database.init_db()` on first start.
 
-| Layer | Files | Technology |
-|---|---|---|
-| Frontend | `templates/*.html`, `static/style.css` | HTML / CSS / Jinja, responsive |
-| Backend | `app.py` | Flask (Python) |
-| Database | `database.py`, `studylink.db` | SQLite |
-
-## Local deployment
+## Deploy (all you need)
 
 ```bash
-python -m pip install -r requirements.txt
-python app.py
+docker compose up -d --build
 ```
 
-Open **http://127.0.0.1:8000** in a browser. The SQLite database `studylink.db` is created automatically on first run. No other service or configuration is needed.
+Open **http://127.0.0.1:8000**. To stop: `docker compose down` (add `-v` to also delete the database volume).
 
-Optional environment variables: `PORT` (default `8000`), `DATABASE_PATH` (default `./studylink.db`), `SECRET_KEY`.
+Optional settings: `DATABASE_URL` (default points to the `db` service inside Compose), `SECRET_KEY`, `PORT`.
 
 ## Suggested walkthrough
 
-1. Sign up (any email works, e.g. `emily@link.cuhk.edu.cn`) and log in.
+1. Sign up (any email, e.g. `emily@link.cuhk.edu.cn`) and log in.
 2. Set preferences: course `MIS2001`, term `Fall 2026`, goal `Concept review`, at least one free hour.
-3. Open **Groups** → recommended groups appear only when course, term, language, mode and a shared hour all match.
+3. **Groups** → recommendations only appear for matching course, term, language, mode and a shared hour.
 4. Join a group, then **Propose session**. Three "Confirm" responses change the session to `confirmed`; members can then record attendance.
 
 ## Repository structure
 
 ```
 StudyLink/
-├── app.py              # Flask routes (backend)
-├── database.py         # SQLite access layer (database)
-├── requirements.txt
-├── templates/          # Frontend pages
-├── static/style.css    # Frontend styles
-├── .gitignore
+├── Dockerfile            # web component image
+├── docker-compose.yml    # web + db orchestration and healthcheck
+├── .dockerignore
+├── app.py                # Flask backend + routes
+├── database.py           # PostgreSQL access layer, auto-init schema
+├── requirements.txt      # Flask, psycopg2-binary
+├── templates/            # frontend pages
+├── static/style.css      # frontend styles
 └── README.md
 ```
 
 ## Notes
 
-- Step 1 keeps all three layers in one local deployment. Step 3 of the assignment separates them into Docker containers.
-- Passwords are salted and hashed with SHA-256; no real university email service is required.
+- Step 1 (single local deployment with SQLite) is preserved in the Git history; this branch replaces it with separated containers.
+- Passwords are salted and hashed with SHA-256; no external service is required.
+- The database volume `db-data` keeps data across container restarts.

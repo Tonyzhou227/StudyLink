@@ -1,9 +1,12 @@
-"""SQLite data layer for StudyLink (Step 1: local deployment)."""
+"""PostgreSQL data layer for StudyLink (Step 3: separated database component)."""
 
 import hashlib
+import os
 import secrets
-import sqlite3
 from datetime import datetime
+
+import psycopg2
+from psycopg2.extras import RealDictCursor
 
 SLOTS = [
     "Mon 19:00", "Tue 20:00", "Wed 18:00", "Thu 19:00",
@@ -15,24 +18,29 @@ def now():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def connect(path):
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+def connect(url=None):
+    return psycopg2.connect(url or os.environ.get("DATABASE_URL"))
 
 
-def init_db(path):
-    conn = connect(path)
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+def q(conn, sql, params=()):
+    """Run SQL with ? placeholders and return a dict-like cursor (PostgreSQL uses %s)."""
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute(sql.replace("?", "%s"), params)
+    return cur
+
+
+def init_db(url=None):
+    conn = connect(url)
+    cur = conn.cursor()
+    for ddl in [
+        """CREATE TABLE IF NOT EXISTS users (
+            id SERIAL PRIMARY KEY,
             name TEXT NOT NULL,
             email TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
             created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS preferences (
+        )""",
+        """CREATE TABLE IF NOT EXISTS preferences (
             user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
             course TEXT NOT NULL,
             term TEXT NOT NULL,
@@ -41,9 +49,9 @@ def init_db(path):
             meeting_mode TEXT NOT NULL,
             availability TEXT NOT NULL,
             updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS groups (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+        )""",
+        """CREATE TABLE IF NOT EXISTS groups (
+            id SERIAL PRIMARY KEY,
             title TEXT NOT NULL,
             course TEXT NOT NULL,
             term TEXT NOT NULL,
@@ -54,33 +62,35 @@ def init_db(path):
             capacity INTEGER NOT NULL DEFAULT 4,
             organizer_id INTEGER NOT NULL REFERENCES users(id),
             created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS memberships (
+        )""",
+        """CREATE TABLE IF NOT EXISTS memberships (
             group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             role TEXT NOT NULL DEFAULT 'member',
             joined_at TEXT NOT NULL,
             PRIMARY KEY (group_id, user_id)
-        );
-        CREATE TABLE IF NOT EXISTS sessions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+        )""",
+        """CREATE TABLE IF NOT EXISTS sessions (
+            id SERIAL PRIMARY KEY,
             group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
             proposed_by INTEGER NOT NULL REFERENCES users(id),
             time_slot TEXT NOT NULL,
             location TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'proposed',
             created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS confirmations (
+        )""",
+        """CREATE TABLE IF NOT EXISTS confirmations (
             session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             status TEXT NOT NULL,
             responded_at TEXT NOT NULL,
             attended INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (session_id, user_id)
-        );
-    """)
+        )""",
+    ]:
+        cur.execute(ddl)
     conn.commit()
+    cur.close()
     conn.close()
 
 
@@ -100,30 +110,29 @@ def check_password(password, stored):
 
 def register_user(conn, name, email, password):
     try:
-        conn.execute(
-            "INSERT INTO users (name, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
-            (name.strip(), email.strip().lower(), hash_password(password), now()),
-        )
+        q(conn, "INSERT INTO users (name, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+          (name.strip(), email.strip().lower(), hash_password(password), now()))
         conn.commit()
         return True
-    except sqlite3.IntegrityError:
+    except psycopg2.errors.UniqueViolation:
+        conn.rollback()
         return False
 
 
 def authenticate(conn, email, password):
-    row = conn.execute("SELECT * FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
+    row = q(conn, "SELECT * FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
     if row and check_password(password, row["password_hash"]):
         return row
     return None
 
 
 def get_user(conn, user_id):
-    return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return q(conn, "SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
 
 
 def save_preferences(conn, user_id, form):
     availability = ",".join(form.getlist("availability"))
-    conn.execute("""
+    q(conn, """
         INSERT INTO preferences (user_id, course, term, goal, language, meeting_mode, availability, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
@@ -136,44 +145,49 @@ def save_preferences(conn, user_id, form):
 
 
 def get_preferences(conn, user_id):
-    return conn.execute("SELECT * FROM preferences WHERE user_id = ?", (user_id,)).fetchone()
+    return q(conn, "SELECT * FROM preferences WHERE user_id = ?", (user_id,)).fetchone()
 
 
 def create_group(conn, user_id, form):
     pref = get_preferences(conn, user_id)
     availability = ",".join(form.getlist("availability")) or (pref["availability"] if pref else "")
-    cur = conn.execute("""
+    row = q(conn, """
         INSERT INTO groups (title, course, term, goal, language, meeting_mode, availability, capacity, organizer_id, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
     """, (form["title"].strip(), form["course"], form["term"], form["goal"], form["language"],
-          form["meeting_mode"], availability, int(form["capacity"]), user_id, now()))
-    group_id = cur.lastrowid
-    conn.execute("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'organizer', ?)",
-                 (group_id, user_id, now()))
+          form["meeting_mode"], availability, int(form["capacity"]), user_id, now())).fetchone()
+    group_id = row["id"]
+    q(conn, "INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'organizer', ?)",
+      (group_id, user_id, now()))
     conn.commit()
     return group_id
 
 
 def member_count(conn, group_id):
-    return conn.execute("SELECT COUNT(*) FROM memberships WHERE group_id = ?", (group_id,)).fetchone()[0]
+    row = q(conn, "SELECT COUNT(*) AS n FROM memberships WHERE group_id = ?", (group_id,)).fetchone()
+    return row["n"]
 
 
 def join_group(conn, user_id, group_id):
-    group = conn.execute("SELECT * FROM groups WHERE id = ?", (group_id,)).fetchone()
+    group = q(conn, "SELECT * FROM groups WHERE id = ?", (group_id,)).fetchone()
     if not group:
         return False, "Group not found."
-    if conn.execute("SELECT 1 FROM memberships WHERE group_id=? AND user_id=?", (group_id, user_id)).fetchone():
+    if q(conn, "SELECT 1 FROM memberships WHERE group_id=? AND user_id=?", (group_id, user_id)).fetchone():
         return False, "You are already in this group."
     if member_count(conn, group_id) >= group["capacity"]:
         return False, "This group is full."
-    conn.execute("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-                 (group_id, user_id, now()))
+    try:
+        q(conn, "INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+          (group_id, user_id, now()))
+    except psycopg2.errors.UniqueViolation:
+        conn.rollback()
+        return False, "You are already in this group."
     conn.commit()
     return True, "You joined the group."
 
 
 def leave_group(conn, user_id, group_id):
-    conn.execute("DELETE FROM memberships WHERE group_id=? AND user_id=?", (group_id, user_id))
+    q(conn, "DELETE FROM memberships WHERE group_id=? AND user_id=?", (group_id, user_id))
     conn.commit()
 
 
@@ -182,9 +196,9 @@ def get_recommendations(conn, user_id):
     if not pref:
         return []
     my_slots = set(pref["availability"].split(","))
-    joined = {r[0] for r in conn.execute("SELECT group_id FROM memberships WHERE user_id=?", (user_id,))}
+    joined = {r["group_id"] for r in q(conn, "SELECT group_id FROM memberships WHERE user_id=?", (user_id,))}
     result = []
-    for g in conn.execute("SELECT * FROM groups ORDER BY id DESC"):
+    for g in q(conn, "SELECT * FROM groups ORDER BY id DESC"):
         if g["id"] in joined or member_count(conn, g["id"]) >= g["capacity"]:
             continue
         if g["course"] != pref["course"] or g["term"] != pref["term"]:
@@ -208,7 +222,7 @@ def get_recommendations(conn, user_id):
 
 
 def get_my_groups(conn, user_id):
-    rows = conn.execute("""
+    rows = q(conn, """
         SELECT g.*, m.role FROM groups g
         JOIN memberships m ON m.group_id = g.id
         WHERE m.user_id = ?
@@ -218,20 +232,20 @@ def get_my_groups(conn, user_id):
 
 
 def propose_session(conn, user_id, group_id, form):
-    cur = conn.execute("""
+    row = q(conn, """
         INSERT INTO sessions (group_id, proposed_by, time_slot, location, status, created_at)
-        VALUES (?, ?, ?, ?, 'proposed', ?)
-    """, (group_id, user_id, form["time_slot"], form["location"].strip(), now()))
-    session_id = cur.lastrowid
-    for member in conn.execute("SELECT user_id FROM memberships WHERE group_id=?", (group_id,)):
-        conn.execute("INSERT INTO confirmations (session_id, user_id, status, responded_at) VALUES (?, ?, 'pending', ?)",
-                     (session_id, member["user_id"], now()))
+        VALUES (?, ?, ?, ?, 'proposed', ?) RETURNING id
+    """, (group_id, user_id, form["time_slot"], form["location"].strip(), now())).fetchone()
+    session_id = row["id"]
+    for member in q(conn, "SELECT user_id FROM memberships WHERE group_id=?", (group_id,)).fetchall():
+        q(conn, "INSERT INTO confirmations (session_id, user_id, status, responded_at) VALUES (?, ?, 'pending', ?)",
+          (session_id, member["user_id"], now()))
     conn.commit()
     return session_id
 
 
 def get_sessions(conn, user_id):
-    rows = conn.execute("""
+    rows = q(conn, """
         SELECT s.*, g.title AS group_title, u.name AS proposer
         FROM sessions s
         JOIN groups g ON g.id = s.group_id
@@ -241,23 +255,23 @@ def get_sessions(conn, user_id):
     """, (user_id,)).fetchall()
     out = []
     for s in rows:
-        yes = conn.execute("SELECT COUNT(*) FROM confirmations WHERE session_id=? AND status='yes'", (s["id"],)).fetchone()[0]
-        total = conn.execute("SELECT COUNT(*) FROM confirmations WHERE session_id=?", (s["id"],)).fetchone()[0]
-        mine = conn.execute("SELECT * FROM confirmations WHERE session_id=? AND user_id=?", (s["id"], user_id)).fetchone()
+        yes = q(conn, "SELECT COUNT(*) AS n FROM confirmations WHERE session_id=? AND status='yes'", (s["id"],)).fetchone()["n"]
+        total = q(conn, "SELECT COUNT(*) AS n FROM confirmations WHERE session_id=?", (s["id"],)).fetchone()["n"]
+        mine = q(conn, "SELECT * FROM confirmations WHERE session_id=? AND user_id=?", (s["id"], user_id)).fetchone()
         if yes >= 3 and s["status"] == "proposed":
-            conn.execute("UPDATE sessions SET status='confirmed' WHERE id=?", (s["id"],))
+            q(conn, "UPDATE sessions SET status='confirmed' WHERE id=?", (s["id"],))
             conn.commit()
-            s = conn.execute("SELECT * FROM sessions WHERE id=?", (s["id"],)).fetchone()
+            s = q(conn, "SELECT * FROM sessions WHERE id=?", (s["id"],)).fetchone()
         out.append({"session": s, "yes": yes, "total": total, "mine": mine})
     return out
 
 
 def respond_session(conn, user_id, session_id, answer):
-    conn.execute("UPDATE confirmations SET status=?, responded_at=? WHERE session_id=? AND user_id=?",
-                 (answer, now(), session_id, user_id))
+    q(conn, "UPDATE confirmations SET status=?, responded_at=? WHERE session_id=? AND user_id=?",
+      (answer, now(), session_id, user_id))
     conn.commit()
 
 
 def record_attendance(conn, user_id, session_id):
-    conn.execute("UPDATE confirmations SET attended=1 WHERE session_id=? AND user_id=?", (session_id, user_id))
+    q(conn, "UPDATE confirmations SET attended=1 WHERE session_id=? AND user_id=?", (session_id, user_id))
     conn.commit()

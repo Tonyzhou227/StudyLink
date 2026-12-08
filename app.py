@@ -1,6 +1,6 @@
-"""StudyLink - study group matching app (Step 1: frontend + backend + database).
+"""StudyLink - study group matching app (Step 3: containerized web + database).
 
-Local deployment:  pip install -r requirements.txt && python app.py
+Docker deployment:  docker compose up -d --build
 Then open http://127.0.0.1:8000
 """
 
@@ -12,8 +12,9 @@ from flask import (Flask, flash, g, redirect, render_template, request,
 
 import database as db
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.environ.get("DATABASE_PATH", os.path.join(BASE_DIR, "studylink.db"))
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL", "postgresql://studylink:studylink@localhost:5432/studylink"
+)
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "studylink-dev-secret-key")
@@ -21,7 +22,7 @@ app.secret_key = os.environ.get("SECRET_KEY", "studylink-dev-secret-key")
 
 def get_db():
     if "conn" not in g:
-        g.conn = db.connect(DB_PATH)
+        g.conn = db.connect(DATABASE_URL)
     return g.conn
 
 
@@ -147,9 +148,9 @@ def leave_group(group_id):
 @login_required
 def new_session(group_id):
     conn = get_db()
-    group = conn.execute("SELECT * FROM groups WHERE id=?", (group_id,)).fetchone()
-    member = conn.execute("SELECT 1 FROM memberships WHERE group_id=? AND user_id=?",
-                          (group_id, session["user_id"])).fetchone()
+    group = db.q(conn, "SELECT * FROM groups WHERE id=?", (group_id,)).fetchone()
+    member = db.q(conn, "SELECT 1 FROM memberships WHERE group_id=? AND user_id=?",
+                  (group_id, session["user_id"])).fetchone()
     if not group or not member:
         flash("Group not found.", "error")
         return redirect(url_for("groups"))
@@ -184,7 +185,7 @@ def attend(session_id):
 
 
 if __name__ == "__main__":
-    db.init_db(DB_PATH)
+    db.init_db(DATABASE_URL)
     port = int(os.environ.get("PORT", "8000"))
-    print(f"StudyLink running at http://127.0.0.1:{port}  (database: {DB_PATH})")
+    print(f"StudyLink running at http://127.0.0.1:{port}  (database: PostgreSQL)")
     app.run(host="0.0.0.0", port=port, debug=False)
